@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deng laoshi de claw machine</title>
+    <style>
+        :root {
+            --machine-color: #ff6b6b;
+            --claw-color: #4ecdc4;
+            --bg-color: #f7f1e3;
+        }
+
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #game-container {
+            width: 100vw;
+            max-width: 500px;
+            height: 100vh;
+            background: linear-gradient(180deg, #a1c4fd 0%, #c2e9fb 100%);
+            position: relative;
+            border: 8px solid #333;
+            box-sizing: border-box;
+        }
+
+        /* UI Panel */
+        #ui-panel {
+            padding: 15px;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.8);
+            border-bottom: 3px solid #333;
+        }
+
+        #target-pinyin {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: #2d3436;
+            margin: 5px 0;
+        }
+
+        .score-board {
+            display: flex;
+            justify-content: space-around;
+            font-weight: bold;
+        }
+
+        /* Claw Machine Parts */
+        #claw-track {
+            height: 20px;
+            background: #555;
+            position: relative;
+            margin-top: 10px;
+        }
+
+        #claw-arm {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 4px;
+            height: 50px;
+            background: #888;
+            transform: translateX(-50%);
+            transition: height 0.8s ease-in-out;
+            z-index: 10;
+        }
+
+        #claw-head {
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            cursor: grab;
+            z-index: 11;
+        }
+
+        /* Dolls Area */
+        #doll-pit {
+            position: absolute;
+            bottom: 20px;
+            width: 100%;
+            height: 150px;
+            display: flex;
+            justify-content: space-around;
+            align-items: flex-end;
+            padding: 0 10px;
+            box-sizing: border-box;
+        }
+
+        .doll {
+            width: 80px;
+            text-align: center;
+            cursor: pointer;
+            transition: transform 0.3s;
+            position: relative;
+        }
+
+        .doll-label {
+            font-size: 0.9rem;
+            background: white;
+            padding: 2px 5px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            display: block;
+            margin-top: 5px;
+        }
+
+        /* Effects */
+        #fireworks {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            z-index: 100;
+        }
+
+        /* Result Overlay */
+        #overlay {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+
+        .btn {
+            padding: 10px 20px;
+            background: var(--machine-color);
+            color: white;
+            border: none;
+            border-radius: 20px;
+            font-size: 1.2rem;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+
+        .speaker-btn {
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="fireworks"></canvas>
+    
+    <div id="ui-panel">
+        <div class="score-board">
+            <span>Score: <span id="score">0</span></span>
+            <span>Streak: <span id="streak">0</span></span>
+        </div>
+        <div id="target-pinyin">Lǎoshī</div>
+        <button class="speaker-btn" onclick="playVoice()">🔊</button>
+    </div>
+
+    <div id="claw-track">
+        <div id="claw-arm">
+            <div id="claw-head">
+                <svg width="60" height="40" viewBox="0 0 60 40">
+                    <path d="M10,0 L50,0 L60,30 L50,30 L40,10 L20,10 L10,30 L0,30 Z" fill="#4ecdc4" stroke="#333" stroke-width="2"/>
+                </svg>
+            </div>
+        </div>
+    </div>
+
+    <div id="doll-pit">
+        </div>
+
+    <div id="overlay">
+        <h1>Game Over!</h1>
+        <p style="font-size: 1.5rem">Final Score: <span id="final-score">0</span></p>
+        <p>Your High Score: <span id="high-score">0</span></p>
+        <button class="btn" onclick="resetGame()">Play Again</button>
+    </div>
+</div>
+
+<script>
+    const vocabulary = [
+        { cn: "xīn", vn: "mới", icon: "🆕" },
+        { cn: "tóngxué", vn: "bạn học", icon: "👨‍🎓" },
+        { cn: "tā", vn: "anh ấy/cô ấy", icon: "👤" },
+        { cn: "shéi", vn: "ai", icon: "❓" },
+        { cn: "jiào", vn: "tên là", icon: "📛" },
+        { cn: "hěn", vn: "rất", icon: "➕" },
+        { cn: "kě ài", vn: "đáng yêu", icon: "🧸" },
+        { cn: "Rìběn", vn: "Nhật Bản", icon: "🇯🇵" },
+        { cn: "Táiwān", vn: "Đài Loan", icon: "🇹🇼" },
+        { cn: "Zhōngguó", vn: "Trung Quốc", icon: "🇨🇳" },
+        { cn: "Měiguó", vn: "Mỹ", icon: "🇺🇸" },
+        { cn: "Yīngguó", vn: "Anh", icon: "🇬🇧" },
+        { cn: "Yuènán", vn: "Việt Nam", icon: "🇻🇳" },
+        { cn: "nǎ", vn: "nào", icon: "📍" },
+        { cn: "guó", vn: "nước", icon: "🏳️" },
+        { cn: "nǐ", vn: "bạn", icon: "👋" },
+        { cn: "zhīdào", vn: "biết", icon: "💡" },
+        { cn: "ma", vn: "không", icon: "❔" },
+        { cn: "piào liàng", vn: "xinh đẹp", icon: "✨" },
+        { cn: "nǐhǎo", vn: "xin chào", icon: "🤝" },
+        { cn: "lǎoshī", vn: "giáo viên", icon: "👩‍🏫" }
+    ];
+
+    let currentIndex = 0;
+    let score = 0;
+    let streak = 0;
+    let isClawing = false;
+    let clawPos = 50; // Percentage
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Init Game
+    function initQuestion() {
+        if (currentIndex >= vocabulary.length) {
+            endGame();
+            return;
+        }
+
+        const currentWord = vocabulary[currentIndex];
+        document.getElementById('target-pinyin').innerText = currentWord.cn;
+        
+        // Generate Dolls
+        const pit = document.getElementById('doll-pit');
+        pit.innerHTML = '';
+        
+        let options = [currentWord];
+        while (options.length < 4) {
+            let randomWord = vocabulary[Math.floor(Math.random() * vocabulary.length)];
+            if (!options.find(o => o.cn === randomWord.cn)) options.push(randomWord);
+        }
+        options.sort(() => Math.random() - 0.5);
+
+        options.forEach((opt, index) => {
+            const div = document.createElement('div');
+            div.className = 'doll';
+            div.dataset.correct = (opt.cn === currentWord.cn);
+            div.innerHTML = `
+                <svg width="60" height="60" viewBox="0 0 100 100">
+                    <circle cx="50" cy="40" r="35" fill="#ffcc33" stroke="#333" stroke-width="2"/>
+                    <text x="50" y="50" font-size="30" text-anchor="middle">${opt.icon}</text>
+                </svg>
+                <span class="doll-label">${opt.vn}</span>
+            `;
+            pit.appendChild(div);
+        });
+    }
+
+    // Audio Synthesis
+    function playBeep(type) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        if (type === 'win') {
+            osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.2);
+        } else {
+            osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(110, audioCtx.currentTime + 0.3);
+        }
+        
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.3);
+    }
+
+    function playVoice() {
+        const utterance = new SpeechSynthesisUtterance(vocabulary[currentIndex].cn);
+        utterance.lang = 'zh-CN';
+        window.speechSynthesis.speak(utterance);
+    }
+
+    // Claw Interaction
+    const clawHead = document.getElementById('claw-head');
+    const clawArm = document.getElementById('claw-arm');
+
+    document.addEventListener('mousedown', startDrag);
+    document.addEventListener('mousemove', drag);
+    document.addEventListener('mouseup', dropClaw);
+    // Mobile Touch
+    document.addEventListener('touchstart', (e) => startDrag(e.touches[0]));
+    document.addEventListener('touchmove', (e) => drag(e.touches[0]));
+    document.addEventListener('touchend', dropClaw);
+
+    let dragging = false;
+
+    function startDrag(e) {
+        if (isClawing) return;
+        dragging = true;
+    }
+
+    function drag(e) {
+        if (!dragging || isClawing) return;
+        const rect = document.getElementById('claw-track').getBoundingClientRect();
+        let x = ((e.clientX - rect.left) / rect.width) * 100;
+        clawPos = Math.max(5, Math.min(95, x));
+        clawArm.style.left = clawPos + '%';
+    }
+
+    function dropClaw() {
+        if (!dragging || isClawing) return;
+        dragging = false;
+        isClawing = true;
+
+        // Claw Animation
+        clawArm.style.height = "350px";
+
+        setTimeout(() => {
+            checkCatch();
+            clawArm.style.height = "50px";
+            setTimeout(() => {
+                isClawing = false;
+            }, 800);
+        }, 800);
+    }
+
+    function checkCatch() {
+        const dolls = document.querySelectorAll('.doll');
+        let caught = false;
+
+        dolls.forEach(doll => {
+            const rect = doll.getBoundingClientRect();
+            const clawRect = clawHead.getBoundingClientRect();
+            const distance = Math.abs((rect.left + rect.width/2) - (clawRect.left + clawRect.width/2));
+
+            if (distance < 40 && !caught) {
+                caught = true;
+                if (doll.dataset.correct === "true") {
+                    handleSuccess(doll);
+                } else {
+                    handleFailure();
+                }
+            }
+        });
+    }
+
+    function handleSuccess(doll) {
+        score += 10;
+        streak++;
+        playBeep('win');
+        doll.style.opacity = "0";
+        
+        if (streak >= 3) {
+            score += 5;
+            startFireworks();
+        }
+        
+        updateUI();
+        setTimeout(() => {
+            currentIndex++;
+            initQuestion();
+        }, 500);
+    }
+
+    function handleFailure() {
+        score = Math.max(0, score - 5);
+        streak = 0;
+        playBeep('fail');
+        updateUI();
+    }
+
+    function updateUI() {
+        document.getElementById('score').innerText = score;
+        document.getElementById('streak').innerText = streak;
+    }
+
+    function endGame() {
+        const highScore = localStorage.getItem('clawHighScore') || 0;
+        if (score > highScore) localStorage.setItem('clawHighScore', score);
+        
+        document.getElementById('final-score').innerText = score;
+        document.getElementById('high-score').innerText = localStorage.getItem('clawHighScore');
+        document.getElementById('overlay').style.display = 'flex';
+    }
+
+    function resetGame() {
+        score = 0;
+        streak = 0;
+        currentIndex = 0;
+        updateUI();
+        document.getElementById('overlay').style.display = 'none';
+        initQuestion();
+    }
+
+    // Canvas Fireworks
+    const canvas = document.getElementById('fireworks');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    function startFireworks() {
+        let particles = [];
+        for(let i=0; i<50; i++) {
+            particles.push({
+                x: canvas.width/2,
+                y: canvas.height/2,
+                vx: (Math.random()-0.5)*10,
+                vy: (Math.random()-0.5)*10,
+                color: `hsl(${Math.random()*360}, 100%, 50%)`,
+                life: 100
+            });
+        }
+        
+        function animate() {
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            particles.forEach((p, i) => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+                ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, 4, 4);
+                if(p.life <= 0) particles.splice(i, 1);
+            });
+            if(particles.length > 0) requestAnimationFrame(animate);
+        }
+        animate();
+    }
+
+    initQuestion();
+</script>
+</body>
+</html>
